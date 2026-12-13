@@ -41,9 +41,7 @@ implementation("io.github.domenicdev:umadb-java-client:0.7")
 ```java
 import io.umadb.client.*;
 
-import java.nio.charset.StandardCharsets;
 import java.util.Iterator;
-import java.util.List;
 
 public final class UmaDbExample {
 
@@ -62,16 +60,15 @@ public final class UmaDbExample {
             // -----------------------------------------------------------------
             // 2. Append an event
             // -----------------------------------------------------------------
-            Event event = Event.of(
-                    "user-created",
-                    List.of("users", "important"),
-                    "Hello UmaDB!".getBytes(StandardCharsets.UTF_8)
-            );
+            Event event = Event.builder()
+                    .type("user-created")
+                    .tags("users", "important")
+                    .data("Hello UmaDB!")      // UTF-8 encoded; use data(byte[]) for binary payloads
+                    .build();
 
-            AppendRequest appendRequest = new AppendRequest(
-                    List.of(event),
-                    null // no append condition
-            );
+            AppendRequest appendRequest = AppendRequest.builder()
+                    .event(event)
+                    .build();
 
             AppendResponse appendResponse = client.handle(appendRequest);
             System.out.println("Event appended at position: " + appendResponse.position());
@@ -79,13 +76,9 @@ public final class UmaDbExample {
             // -----------------------------------------------------------------
             // 3. Read events
             // -----------------------------------------------------------------
-            ReadRequest readRequest = new ReadRequest(
-                    null,   // no query (read all events)
-                    0L,     // start from the beginning
-                    false,  // forwards
-                    10,     // limit
-                    null    // default batch size
-            );
+            ReadRequest readRequest = ReadRequest.builder()
+                    .limit(10)                 // no query and no position: the first 10 events
+                    .build();
 
             Iterator<ReadResponse> readIterator = client.handle(readRequest);
 
@@ -106,9 +99,9 @@ public final class UmaDbExample {
             // -----------------------------------------------------------------
             long startPosition = client.getHeadPosition();
 
-            SubscribeRequest subscribeRequest = SubscribeRequest
-                    .all()               // no query filter
-                    .after(startPosition); // resume from current head
+            SubscribeRequest subscribeRequest = SubscribeRequest.builder()
+                    .after(startPosition)      // only events appended from now on
+                    .build();
 
             Iterator<SubscribeResponse> subscription = client.subscribe(subscribeRequest);
 
@@ -134,6 +127,44 @@ public final class UmaDbExample {
     }
 }
 ```
+
+### Building requests
+
+Every input type (`Event`, `QueryItem`, `Query`, `AppendCondition`, `AppendRequest`,
+`TrackingInfo`, `ReadRequest`, and `SubscribeRequest`) offers a fluent builder via its
+static `builder()` method:
+
+```java
+Query query = Query.builder()
+        .item(i -> i.type("order-created").tag("order-123"))
+        .item(i -> i.type("order-cancelled").tag("order-123"))
+        .build();
+
+ReadRequest request = ReadRequest.builder()
+        .query(query)
+        .backwards()
+        .limit(1)
+        .build();
+```
+
+### Reading from a position
+
+`after` positions a read *exclusively* in the direction of the read. A forwards read
+returns events after the position, and a backwards read returns events before it. That
+makes paging straightforward, because the last position you saw is where the next page
+continues:
+
+```java
+long lastSeen = 0;
+ReadRequest nextPage = ReadRequest.builder()
+        .query(query)
+        .after(lastSeen)
+        .limit(100)
+        .build();
+```
+
+To read from the beginning, leave `after` unset. `after` replaces the inclusive `start`
+of earlier versions (see [Migrating from 0.7](#migrating-from-07)).
 
 ### Using TLS and API Key 
 
@@ -183,29 +214,23 @@ UmaDbClient client = UmaDbClient.builder()
 ### Conditional append (optimistic concurrency)
 
 ```java
-QueryItem boundary = QueryItem.of(
-        List.of("order-created"),
-        List.of("order-123")
-);
-
-Query query = Query.of(boundary);
+Query boundary = Query.builder()
+        .item(i -> i.type("order-created").tag("order-123"))
+        .build();
 
 long lastKnownPosition = client.getHeadPosition();
 
-AppendCondition condition = AppendCondition
-        .failIfExists(query)
-        .after(lastKnownPosition);
-
-AppendRequest request = new AppendRequest(
-        List.of(
-                Event.of(
-                        "order-created",
-                        List.of("order-123"),
-                        "Order created".getBytes(StandardCharsets.UTF_8)
-                )
-        ),
-        condition
-);
+AppendRequest request = AppendRequest.builder()
+        .event(Event.builder()
+                .type("order-created")
+                .tag("order-123")
+                .data("Order created")
+                .build())
+        .condition(AppendCondition.builder()
+                .failIfEventsMatch(boundary)
+                .after(lastKnownPosition)
+                .build())
+        .build();
 
 client.handle(request);
 ```
@@ -222,15 +247,15 @@ Events can carry metadata — contextual key/value pairs such as correlation IDs
 agents that are not part of the payload itself:
 
 ```java
-Event event = Event.of(
-                "order-created",
-                List.of("order-123"),
-                "Order created".getBytes(StandardCharsets.UTF_8)
-        )
-        .withMetadata("correlation-id", "b7f1c3e4")
-        .withMetadata("user-agent", "checkout-service/2.1");
+Event event = Event.builder()
+        .type("order-created")
+        .tag("order-123")
+        .data("Order created")
+        .metadata("correlation-id", "b7f1c3e4")
+        .metadata("user-agent", "checkout-service/2.1")
+        .build();
 
-client.handle(AppendRequest.of(List.of(event)));
+client.handle(AppendRequest.builder().event(event).build());
 ```
 
 Metadata is returned with every event that is read or streamed back:
@@ -248,9 +273,10 @@ append. The cursor advances atomically with the append, so the checkpoint can ne
 drift from the events it describes:
 
 ```java
-AppendRequest request = AppendRequest
-        .of(List.of(event))
-        .withTrackingInfo(TrackingInfo.of("order-projection", lastProcessedPosition));
+AppendRequest request = AppendRequest.builder()
+        .event(event)
+        .trackingInfo("order-projection", lastProcessedPosition)
+        .build();
 
 client.handle(request);
 ```
@@ -261,12 +287,30 @@ where it left off:
 ```java
 long resumeFrom = client.getTrackingInfo("order-projection").orElse(0L);
 
-Iterator<SubscribeResponse> subscription =
-        client.subscribe(SubscribeRequest.all().after(resumeFrom));
+Iterator<SubscribeResponse> subscription = client.subscribe(
+        SubscribeRequest.builder()
+                .after(resumeFrom)
+                .build()
+);
 ```
 
 `getTrackingInfo` returns `Optional.empty()` for a source that has never been
 checkpointed.
+
+### Server information
+
+`getServerInfo()` reports the release version of the connected server and the wire
+protocol version it speaks. Use it to log what you are talking to, or to check that the
+server supports a feature before you rely on it:
+
+```java
+ServerInfo info = client.getServerInfo();
+System.out.println("Connected to UmaDB " + info.version()
+        + " (protocol " + info.protocolVersion() + ")");
+```
+
+Protocol version `1` corresponds to UmaDB 0.7.x and `2` to 0.8.1. Servers older than
+0.8.1 do not implement the call, so it fails with an `UmaDbException`.
 
 ---
 
@@ -288,7 +332,7 @@ Unary operations return a `CompletableFuture`:
 
 ```java
 CompletableFuture<AppendResponse> appended = client.handle(
-        AppendRequest.of(List.of(event))
+        AppendRequest.builder().event(event).build()
 );
 
 appended.thenAccept(response ->
@@ -297,6 +341,7 @@ appended.thenAccept(response ->
 
 CompletableFuture<Long> head = client.getHeadPosition();
 CompletableFuture<Optional<Long>> cursor = client.getTrackingInfo("order-projection");
+CompletableFuture<ServerInfo> info = client.getServerInfo();
 ```
 
 Reads and subscriptions deliver their batches to a `UmaDbStreamObserver` and hand back a
@@ -304,7 +349,9 @@ Reads and subscriptions deliver their batches to a `UmaDbStreamObserver` and han
 
 ```java
 UmaDbStream subscription = client.subscribe(
-        SubscribeRequest.all().after(client.getHeadPosition().join()),
+        SubscribeRequest.builder()
+                .after(client.getHeadPosition().join())
+                .build(),
         new UmaDbStreamObserver<SubscribeResponse>() {
 
             @Override
@@ -406,6 +453,36 @@ Events held in memory are roughly `outstanding demand × batch size`, where batc
 the one set on the `ReadRequest` or `SubscribeRequest`.
 
 ---
+
+## Migrating from 0.7
+
+This release targets the UmaDB 0.8.1 proto and contains breaking changes.
+
+**`ReadRequest.start` has been replaced by `after`.** `start(n)` and `withStart(n)` are
+gone. Use `after(...)` / `withAfter(...)` instead, and mind the off-by-one: `start` was
+inclusive, while `after` is exclusive in the direction of the read:
+
+```java
+// Before: read from position 42 onwards (inclusive)
+ReadRequest request = ReadRequest.all().withStart(42);
+
+// After: read everything after position 41 (exclusive)
+ReadRequest request = ReadRequest.builder().after(41).build();
+```
+
+A read from position 0 (`start(0)`) becomes a read with no position at all.
+
+`ReadRequest`'s canonical constructor changed from
+`(query, start, backwards, limit, batchSize)` to `(query, backwards, limit, batchSize, after)`.
+The new order is deliberate: code passing a `start` to the old constructor no longer
+compiles, so it can't silently shift by one. Prefer `ReadRequest.builder()`.
+
+**`getServerInfo()` is new** on both `UmaDbClient` and `UmaDbAsyncClient`. If you
+implement either interface yourself, for example as a test double, you need to add it.
+
+**`UmaDbException.CancelledByServerException` is new.** It reports requests the server
+cancelled, for example while it shuts down. Cancellations you start yourself (cancelling
+a stream, or `shutdown()`) are not reported with this type.
 
 ## Migrating from 0.5
 

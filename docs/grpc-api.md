@@ -20,16 +20,16 @@ The sections below detail the `umadb.v1.DCB` service defined in
 
 ## DCB Service
 
-UmaDB's gRPC service for reading and appending events exposes four RPC methods:
+UmaDB's gRPC service for reading and appending events exposes six RPC methods:
 
-| Name              | Request                                  | Response                                                   | Description                                                                                                                         |
-|-------------------|------------------------------------------|------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------|
-| `Append`          | [`AppendRequest`](#append-request)       | [`AppendResponse`](#append-response)                       | Appends new events atomically, with optional append condition, and optional tracking information.                                   |
-| `Read`            | [`ReadRequest`](#read-request)           | **stream**&nbsp;[`ReadResponse`](#read-response)           | Streams already-recorded events from the server to the client.                                                                      |
-| `Subscribe`       | [`SubscribeRequest`](#subscribe-request) | **stream**&nbsp;[`SubscribeResponse`](#subscribe-response) | Streams already-recorded and subsequently-recorded events from the server to the client.                                            |
-| `Head`            | [`HeadRequest`](#head-request)           | [`HeadResponse`](#head-response)                           | Returns the position of the last event in the database; used to measure the volume of stored events.                                |
-| `GetTrackingInfo` | [`TrackingRequest`](#tracking-request)   | [`TrackingResponse`](#tracking-response)                   | Returns the last recorded position in an upstream sequence of events; used when starting or resuming event processing components.   |
-
+| Name              | Request                                        | Response                                                    | Description                                                                                                                         |
+|-------------------|------------------------------------------------|-------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------|
+| `Append`          | [`AppendRequest`](#append-request)             | [`AppendResponse`](#append-response)                        | Appends new events atomically, with optional append condition, and optional tracking information.                                   |
+| `Read`            | [`ReadRequest`](#read-request)                 | **stream**&nbsp;[`ReadResponse`](#read-response)            | Streams already-recorded events from the server to the client.                                                                      |
+| `Subscribe`       | [`SubscribeRequest`](#subscribe-request)       | **stream**&nbsp;[`SubscribeResponse`](#subscribe-response)  | Streams already-recorded and subsequently-recorded events from the server to the client.                                            |
+| `Head`            | [`HeadRequest`](#head-request)                 | [`HeadResponse`](#head-response)                            | Returns the position of the last event in the database; used to measure the volume of stored events.                                |
+| `GetTrackingInfo` | [`TrackingRequest`](#tracking-request)         | [`TrackingResponse`](#tracking-response)                    | Returns the last recorded position in an upstream sequence of events; used when starting or resuming event processing components.   |
+| `GetServerInfo`   | [`ServerInfoRequest`](#server-info-request) | [`ServerInfoResponse`](#server-info-response)            | Returns the server's release version string and wire protocol version number.                                                       |
 
 ## Append Request
 
@@ -69,17 +69,26 @@ event processing components have become up-to-date, avoiding out-of-date views b
 
 Send a `ReadRequest` to the [`Read`](#dcb-service) RPC to read events from the event store.
 
-Set `query` to select only specific events. Set `start` to read only from a specific position. If `start` is not set,
+Set `query` to select only specific events.
+
+Set `backwards` to `false` to read with ascending sequence numbers, or `true` to read with descending sequence numbers.
+
+Set `after` to read only from a specific position (exclusive in direction of travel). If `after` is not set,
 events will be read from the first recorded event, or the last if `backwards` is `true`.
 
-| Field        | Type                                      | Description                                                 |
-|--------------|-------------------------------------------|-------------------------------------------------------------|
-| `query`      | **optional**&nbsp;[`Query`](#query)       | Optional filter for selecting specific event types or tags. |
-| `start`      | **optional**&nbsp;`uint64`                | Read from this sequence number.                             |
-| `backwards`  | **optional**&nbsp;`bool`                  | Start reading backwards (default `false`).                  |
-| `limit`      | **optional**&nbsp;`uint32`                | Maximum number of events to return (default unlimited).     |
-| `subscribe`  | [**deprecated**] **optional**&nbsp;`bool` | This field is ignored by the server.                        |
-| `batch_size` | **optional**&nbsp;`uint32`                | Optional batch size hint for streaming responses.           |
+Set `start` to read only from a specific position (inclusive). If `start` is not set,
+events will be read from the first recorded event, or the last if `backwards` is `true`.
+This field is supported but will be deprecated in a future version. Please use `after` instead.
+
+| Field        | Type                                      | Description                                                                         |
+|--------------|-------------------------------------------|-------------------------------------------------------------------------------------|
+| `query`      | **optional**&nbsp;[`Query`](#query)       | Optional filter for selecting specific event types or tags.                         |
+| `start`      | **optional**&nbsp;`uint64`                | Will be deprecated in a future version. Read from this sequence number (inclusive). |
+| `backwards`  | **optional**&nbsp;`bool`                  | Start reading backwards (default `false`).                                          |
+| `limit`      | **optional**&nbsp;`uint32`                | Maximum number of events to return (default unlimited).                             |
+| `subscribe`  | [**deprecated**] **optional**&nbsp;`bool` | This field is ignored by the server.                                                |
+| `batch_size` | **optional**&nbsp;`uint32`                | Optional batch size hint for streaming responses.                                   |
+| `after`      | **optional**&nbsp;`uint64`                | Read from this sequence number (exclusive).                                         |
 
 The server will return a stream of [`ReadResponse`](#read-response) messages.
 
@@ -143,7 +152,7 @@ The server returns a `HeadResponse` message in response to each [`HeadRequest`](
 |------------|----------------------------|-------------------------------------------------------------------|
 | `position` | **optional**&nbsp;`uint64` | The latest known event position, or `None` if the store is empty. |
 
-The `position` field contains the sequence position of the last recorded event in the store, or `None` if the store is empty.
+The `position` field contains the sequence number of the last recorded event in the store, or `None` if the store is empty.
 
 
 ## Tracking Request
@@ -165,6 +174,24 @@ The server returns a `TrackingResponse` message in response to each [`TrackingRe
 
 The `position` field contains the last recorded position in an upstream sequence of events, or `None` if the sequence name is not found.
 
+
+## Server Info Request
+
+Send a `ServerInfoRequest` to the [`GetServerInfo`](#dcb-service) RPC to retrieve version and protocol compatibility details from the server.
+
+_This message has no fields._
+
+
+## Server Info Response
+
+The server returns a `ServerInfoResponse` message in response to each [`ServerInfoRequest`](#server-info-request) message sent by clients to the [`GetServerInfo`](#dcb-service) RPC.
+
+| Field              | Type     | Description                                                               |
+|--------------------|----------|---------------------------------------------------------------------------|
+| `version`          | `string` | Server release version string (e.g. `"0.8.1"`).                           |
+| `protocol_version` | `uint32` | Monotonically increasing wire protocol version number within `umadb.v1`.  |
+
+Clients can inspect `protocol_version` on connect to verify that the server supports required wire features (for example, `protocol_version >= 2` for `ReadRequest.after`).
 
 ## Event
 
@@ -342,26 +369,28 @@ standard gRPC error status with the given message string.
 
 The `ErrorType` enum indicates UmaDB error types returned within an [`ErrorResponse`](#error-response) .
 
-| Value | Name               | Description                                          |
-|-------|--------------------|------------------------------------------------------|
-| `0`   | `IO`               | Input/output error (e.g. storage or filesystem).     |
-| `1`   | `SERIALIZATION`    | Serialization or deserialization failure.            |
-| `2`   | `INTEGRITY`        | Logical integrity violation (e.g. condition failed). |
-| `3`   | `CORRUPTION`       | Corrupted or invalid data detected.                  |
-| `4`   | `INTERNAL`         | Internal server or database error.                   |
-| `5`   | `AUTHENTICATION`   | Client-server authentication error.                  |
-| `6`   | `INVALID_ARGUMENT` | Request contains an invalid argument.                |
+| Value | Name                  | Description                                                        |
+|-------|-----------------------|--------------------------------------------------------------------|
+| `0`   | `IO`                  | Input/output error (e.g. storage or filesystem).                   |
+| `1`   | `SERIALIZATION`       | Serialization or deserialization failure.                          |
+| `2`   | `INTEGRITY`           | Logical integrity violation (e.g. condition failed).               |
+| `3`   | `CORRUPTION`          | Corrupted or invalid data detected.                                |
+| `4`   | `INTERNAL`            | Internal server or database error.                                 |
+| `5`   | `AUTHENTICATION`      | Client-server authentication error.                                |
+| `6`   | `INVALID_ARGUMENT`    | Request contains an invalid argument.                              |
+| `7`   | `CANCELLED_BY_SERVER` | Streaming response cancelled, usually due to server shutting down. |
 
 
 ## Summary
 
-| Category        | Message                                                                                                                                    | Description                          |
-|-----------------|--------------------------------------------------------------------------------------------------------------------------------------------|--------------------------------------|
-| **Event Model** | [`Event`](#event), [`SequencedEvent`](#sequenced-event)                                                                                    | Core event representation.           |
-| **Queries**     | [`Query`](#query), [`QueryItem`](#query-item)                                                                                              | Define filters for event selection.  |
-| **Conditions**  | [`AppendCondition`](#append-condition)                                                                                                     | Control write preconditions.         |
-| **Read/Write**  | [`ReadRequest`](#read-request), [`ReadResponse`](#read-response), [`AppendRequest`](#append-request), [`AppendResponse`](#append-response) | Reading and appending APIs.          |
-| **Meta**        | [`HeadRequest`](#head-request), [`HeadResponse`](#head-response)                                                                           | Retrieve current head position.      |
-| **Tracking**    | [`TrackingRequest`](#tracking-request), [`TrackingResponse`](#tracking-response)                                                           | Retrieve current head position.      |
-| **Errors**      | [`ErrorResponse`](#error-response)                                                                                                         | Consistent error representation.     |
+| Category        | Message                                                                                                                                    | Description                                  |
+|-----------------|--------------------------------------------------------------------------------------------------------------------------------------------|----------------------------------------------|
+| **Event Model** | [`Event`](#event), [`SequencedEvent`](#sequenced-event)                                                                                    | Core event representation.                   |
+| **Queries**     | [`Query`](#query), [`QueryItem`](#query-item)                                                                                              | Define filters for event selection.          |
+| **Conditions**  | [`AppendCondition`](#append-condition)                                                                                                     | Control write preconditions.                 |
+| **Read/Write**  | [`ReadRequest`](#read-request), [`ReadResponse`](#read-response), [`AppendRequest`](#append-request), [`AppendResponse`](#append-response) | Reading and appending APIs.                  |
+| **Meta**        | [`HeadRequest`](#head-request), [`HeadResponse`](#head-response)                                                                           | Retrieve current head position.              |
+| **Tracking**    | [`TrackingRequest`](#tracking-request), [`TrackingResponse`](#tracking-response)                                                           | Retrieve upstream tracking position.         |
+| **Server info** | [`ServerInfoRequest`](#server-info-request), [`ServerInfoResponse`](#server-info-response)                                           | Get server version and API protocol version. |
+| **Errors**      | [`ErrorResponse`](#error-response)                                                                                                         | Consistent error representation.             |
 

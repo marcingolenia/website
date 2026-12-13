@@ -7,7 +7,7 @@ head:
     - name: keywords
       content: UmaDB, client, .NET
 ---
-# .NET Clients
+# .NET Clients for UmaDB
 
 UmaDB provides first-class .NET support via dedicated [C#](/clients/dotnet/csharp) and [F#](/clients/dotnet/fsharp) clients targeting .NET 10.0+.
 Both clients share the same gRPC core and protocol, while providing idiomatic APIs for each language.

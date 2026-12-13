@@ -28,6 +28,14 @@ UmaDB makes new events fully durable before acknowledgements are returned to cli
 
 Please visit the [UmaDB website](https://umadb.io) for more information.
 
+## Contributors
+
+Run `npm run docs:dev` to serve the website locally.
+
+## Discord
+
+Please join the [UmaDB discord](https://discord.gg/EkVuB5QRzE) for friendly chats and updates.
+
 ## License
 
 Licensed under either of

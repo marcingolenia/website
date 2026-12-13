@@ -7,6 +7,7 @@ head:
     - name: keywords
       content: UmaDB, client, Python
 ---
+
 # Python Client for UmaDB
 
 The Python package [`umadb`](https://pypi.org/project/umadb/) is available on PyPI and provides a synchronous
@@ -39,6 +40,98 @@ pip install "umadb" && pip freeze > requirements.txt
 ```
 :::
 
+## Running the UmaDB Server
+
+The `umadb` package also bundles the Rust-powered UmaDB server as a CLI command.
+
+::: tabs
+== uvx
+```bash
+uvx umadb
+```
+== pipx
+```bash
+pipx run umadb
+```
+== installed CLI
+```bash
+umadb
+```
+== python -m
+```bash
+python -m umadb
+```
+:::
+
+The [Command Line Interface](../cli) guide explains configuration options and TLS setup.
+
+
+## Testing
+
+The `umadb` package includes helpers for running isolated tests against a temporary UmaDB server. Each helper starts a fresh server on an ephemeral port using a temporary database directory and shuts it down automatically when the test finishes.
+
+* **`umadb_client`** — starts a temporary server and provides a connected `Client`.
+* **`umadb_server_url`** — starts a temporary server and provides its connection URI.
+
+::: tabs
+== pytest
+When `umadb` is installed, its `pytest` plugin is discovered automatically—no imports or configuration required. *(To disable the auto-loaded plugin, run `pytest -p no:umadb`.)*
+
+```python
+from umadb import Client, Event
+
+
+def test_with_client(umadb_client: Client) -> None:
+    event = Event(event_type="UserCreated", data=b"user data", tags=["user:123"])
+    position = umadb_client.append([event])
+    events = list(umadb_client.read())
+
+    assert len(events) == 1
+    assert events[0].position == position
+
+
+def test_with_server_url(umadb_server_url: str) -> None:
+    with Client(umadb_server_url) as client:
+        event = Event(event_type="UserCreated", data=b"user data", tags=["user:123"])
+        position = client.append([event])
+        events = list(client.read())
+
+        assert len(events) == 1
+        assert events[0].position == position
+```
+== unittest
+The `umadb.testing` module provides context managers with no `pytest` dependency:
+
+```python
+import unittest
+from umadb import Client, Event
+from umadb.testing import umadb_client, umadb_server_url
+
+
+class TestUmaDb(unittest.TestCase):
+    def test_with_client(self) -> None:
+        with umadb_client() as client:
+            event = Event(event_type="UserCreated", data=b"user data", tags=["user:123"])
+            position = client.append([event])
+            events = list(client.read())
+
+            self.assertEqual(len(events), 1)
+            self.assertEqual(events[0].position, position)
+
+    def test_with_server_url(self) -> None:
+        with (
+            umadb_server_url() as url,
+            Client(url) as client,
+        ):
+            event = Event(event_type="UserCreated", data=b"user data", tags=["user:123"])
+            position = client.append([event])
+            events = list(client.read())
+
+            self.assertEqual(len(events), 1)
+            self.assertEqual(events[0].position, position)
+```
+:::
+
 ## Connecting to UmaDB
 
 Use the `Client` class as the main entry point for connecting to an UmaDB server.
@@ -47,6 +140,7 @@ Use the `Client` class as the main entry point for connecting to an UmaDB server
 class Client(
     url: str,
     ca_path: str | None = None,
+    tls_domain: str | None = None,
     api_key: str | None = None,
     batch_size: int | None = None,
 ):
@@ -59,8 +153,9 @@ class Client(
 |--------------|-------------|-----------------------------------------------------------------------------------------------------------------------------------------------------|
 | `url`        | `str`       | Required connection string. If the argument starts with `https` or `grpcs`, a secure TLS channel is created; otherwise an insecure channel is used. |
 | `ca_path`    | `str\|None` | Optional path to a PEM-encoded root/CA certificate for TLS connections (useful for self-signed servers).                                            |
+| `tls_domain` | `str\|None` | Optional override of the domain name used for TLS certificate verification and SNI.                                                                 |
 | `api_key`    | `str\|None` | Optional API key used for authenticating with the server.                                                                                           |
-| `batch_size` | `int\|None` | Optional hint for how many events to buffer per batch when reading. The server may cap this; a sensible default is used if unset..                  |
+| `batch_size` | `int\|None` | Optional hint for how many events to buffer per batch when reading. The server may cap this; a sensible default is used if unset.                   |
 
 ### Connection Examples
 
@@ -113,6 +208,7 @@ The `Client.append()` method writes new events to an UmaDB server.
 
 ```python
 def append(
+    self,
     events: list[Event],
     condition: AppendCondition | None = None,
     tracking_info: TrackingInfo | None = None,
@@ -217,9 +313,10 @@ The `Client.read()` method returns recorded events from an UmaDB server.
 
 ```python
 def read(
+    self,
     query: Query | None = None,
-    start: int | None = None,
     backwards: bool = False,
+    after: int | None = None,
     limit: int | None = None,
 ) -> ReadResponse:
     ...
@@ -230,24 +327,26 @@ materialized views in CQRS. An optional [`Query`](#query) can be provided to sel
 
 ### Parameters
 
-| Name        | Type                     | Description                                                                                                                                                 |
-|-------------|--------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `query`     | [`Query`](#query)`\|None` | Optional structured query to filter events (by tags, event types, etc).                                                                                     |
-| `start`     | `int\|None`              | Read events *from* this sequence number. Only events with positions greater than or equal will be returned (or less than or equal if `backwards` is `True`. |
-| `backwards` | `bool`                   | If `True` events will be read backwards, either from the given position or from the last recorded event.                                                    |
-| `limit`     | `int\|None`              | Optional cap on the number of events to retrieve.                                                                                                           |
+| Name        | Type                      | Description                                                                 |
+|-------------|---------------------------|-----------------------------------------------------------------------------|
+| `query`     | [`Query`](#query)`\|None` | Optional structured query to filter events (by tags, event types, etc).     |
+| `backwards` | `bool`                    | If `True` events will be read backwards.                                    |
+| `after`     | `int\|None`               | Read events after this sequence number, or before if `backwards` is `True`. |
+| `limit`     | `int\|None`               | Optional cap on the number of events to retrieve.                           |
 
 
 ### Return Value
 
-Returns an iterable "read response" from which [`SequencedEvent`](#sequenced-event) instances can be obtained.  The "last known" sequence number can be obtained from the `head()` method on the response object.
+Returns an iterable "read response" from which [`SequencedEvent`](#sequenced-event) instances can be obtained.
 
-if `limit` was a `int`, the value returned by the response's `head()` method will be the sequence position
-of the last event received from the server.
+The response's `head()` method will return a sequence number that is "safe" for use as an `after` value in append
+conditions, according to these rules:
 
-Otherwise, the value returned by the response's `head()` method will be the position of the last recorded
-event in the database when the reader transaction started.
-
+* Read everything: `head()` returns the position of the last recorded event in the database.
+* Read forwards using an `after` value: `head()` returns `None`.
+* Read forwards with a `limit`: `head()` returns the position of the last recorded event received from the server.
+* Read backwards with a `limit`: `head()` returns `None`.
+* Read backwards using an `after` value: `head()` returns the position before the given value.
 
 ### Example
 
@@ -266,11 +365,12 @@ query = umadb.Query(
     ]
 )
 
-for item in client.read(query):
-    print(f"Read sequenced event: {item.position}: {item.event}")
+with client.read(query) as read_response:
+    for item in read_response:
+        print(f"Read sequenced event: {item.position}: {item.event}")
 
-last_known = resp.head()
-print("Last known position:", last_known)
+    last_known = read_response.head()
+    print("Last known position:", last_known)
 ```
 
 ## Subscribing
@@ -279,12 +379,13 @@ The `Client.subscribe()` method returns recorded events from an UmaDB server, an
 
 ```python
 def subscribe(
+    self,
     query: Query | None = None,
     after: int | None = None,
 ) -> Subscription:
     ...
 ```
-The `Client.subscription()` method can be used for projecting events into
+The `Client.subscribe()` method can be used for projecting events into
 materialized views in CQRS. An optional [`Query`](#query) can be provided to select by tags and types.
 
 ### Parameters
@@ -316,10 +417,11 @@ query = umadb.Query(
 )
 
 # Subscribe to sequenced events
-for item in client.subscribe(query):
-    print("Received:", item.position, item.event)
-    # Break infinite loop...
-    break
+with client.subscribe(query) as subscription:
+    for item in subscription:
+        print("Received:", item.position, item.event)
+        # Break infinite loop...
+        break
 ```
 
 ## Getting Head Position
@@ -335,7 +437,7 @@ of the last recorded event when subscribing only to new events.
 
 ### Return Value
 
-Returns the position (`u64`) of the last recorded event in the event store, or `None` if no events have been recorded yet.
+Returns the position (`int`) of the last recorded event in the event store, or `None` if no events have been recorded yet.
 
 
 ## Getting Tracking Info
@@ -360,6 +462,35 @@ when [appending new events](#appending-events) generated by processing those ups
 
 Returns the last recorded upstream position (`int`), or `None` if the sequence name is not found.
 
+## Getting Server Info
+
+The `Client.get_server_info()` method returns version and wire protocol compatibility information from the server.
+
+```python
+def get_server_info(self) -> ServerInfo: ...
+```
+
+When connecting, the client automatically queries server info to detect whether the server supports
+`ReadRequest.after` (falling back to `start` on servers older than v0.8.1 where `get_server_info()` raises `NotImplementedError`).
+
+### Return Value
+
+Returns a [`ServerInfo`](#server-info) object containing the server's release version string and wire protocol version number.
+
+### Example
+
+```python
+import umadb
+
+client = umadb.Client("http://localhost:50051")
+
+try:
+    info = client.get_server_info()
+    print("Server version:", info.version)
+    print("Protocol version:", info.protocol_version)
+except NotImplementedError:
+    print("Server does not implement GetServerInfo (older than v0.8.1)")
+```
 
 ## Checking Health
 
@@ -560,6 +691,16 @@ Included in:
 * [Read responses](#reading-events) when the server responds to read requests.
 
 
+## Server Info
+
+A `ServerInfo` object represents the version details returned by [`get_server_info()`](#getting-server-info).
+
+| Field              | Type  | Description                                                              |
+|--------------------|-------|--------------------------------------------------------------------------|
+| `version`          | `str` | Server release version string (e.g. `"0.8.1"`).                          |
+| `protocol_version` | `int` | Monotonically increasing wire protocol version number within `umadb.v1`. |
+
+
 ## Serving Status
 
 The `ServingStatus` enum represents the health status of the server or a service returned by [`check_health()`](#checking-health) and [`watch_health()`](#watching-health).
@@ -587,12 +728,15 @@ A `HealthWatch` iterator provides a stream of [`ServingStatus`](#serving-status)
 
 The Python client raises Python exceptions on error:
 
+- Server start failure: `ServerStartError`
 - Integrity/condition failure: `IntegrityError`
+- Streaming response cancelled by server: `CancelledByServerError`
+- Streaming response cancelled by client: `CancelledByUserError`
 - Transport/connection errors: `TransportError`
 - Authentication failures: `AuthenticationError`
-- Cancellation: `CancelledByUserError`
 - Invalid argument errors: `ValueError`
-- Other internal errors: `RuntimeError` or `OSError`
+- Unimplemented RPC method errors: `NotImplementedError`
+- Other errors: `RuntimeError`, `OSError`, `CorruptionError`
 
 Your application should catch these as appropriate.
 
@@ -620,13 +764,13 @@ consistency_boundary = umadb.Query(
 )
 
 # Read events for a decision model
-read_response = client.read(query=consistency_boundary)
-for result in read_response:
-    print(f"Got event at position {result.position}: {result.event}")
+with client.read(query=consistency_boundary) as read_response:
+    for result in read_response:
+        print(f"Got event at position {result.position}: {result.event}")
 
-# Remember the "last known" position for the read
-last_known = read_response.head()
-print("Last known position is:", last_known)
+    # Remember the "last known" position for the read
+    last_known = read_response.head()
+    print("Last known position is:", last_known)
 
 # Create an event with a UUID and metadata
 event = umadb.Event(
@@ -708,13 +852,13 @@ consistency_boundary = umadb.Query(
 )
 
 # Read events for a decision model
-read_response = client.read(query=consistency_boundary)
-for result in read_response:
-    print(f"Got event at position {result.position}: {result.event}")
+with client.read(query=consistency_boundary) as read_response:
+    for result in read_response:
+        print(f"Got event at position {result.position}: {result.event}")
 
-# Remember the "last known" position for the read
-last_known = read_response.head()
-print("Last known position is:", last_known)
+    # Remember the "last known" position for the read
+    last_known = read_response.head()
+    print("Last known position is:", last_known)
 
 # Create an event with a UUID to enable idempotent append and metadata
 event = umadb.Event(
@@ -772,8 +916,9 @@ except umadb.IntegrityError as e:
     print("Conflicting event was rejected:", e)
     
 # Show sequenced event has the given tracking information
-for sequenced in client.read(start=commit_position1):
-    assert sequenced.tracking_info == tracking_info 
+with client.read(after=last_known) as read_response:
+    for sequenced in read_response:
+        assert sequenced.tracking_info == tracking_info 
 ```
 
 ## Example with Health Checking

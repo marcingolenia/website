@@ -12,12 +12,15 @@ hero:
 #    src: /images/UmaLogoLetteringWithFigureBehind.png
     alt: "UmaDB Logo"
   actions:
-    - theme: brand
-      text: Get Started
-      link: /what-is-umadb
     - theme: alt
-      text: ⭐ Star on GitHub
-      link: https://github.com/umadb-io/umadb
+      text: Overview
+      link: /what-is-umadb
+    - theme: brand
+      text: Getting Started
+      link: /install
+    - theme: alt
+      text: 🧑‍💻 Join Discord Server
+      link: https://discord.gg/EkVuB5QRzE
       
 features:
   - icon: ✅
@@ -32,23 +35,35 @@ features:
     color: "amber"
   - icon: 📝
     title: Copy-on-Write MVCC
-    details: Non-blocking ACID transactional storage.
+    details: Non-blocking, crash-safe, ACID transactional storage.
     link: /architecture
     color: "amber"
-  - icon: 🦀
-    title: Rust client
-    details: Synchronous and async SDK for high-performance Rust apps.
-    link: /clients/rust
+  - icon: 🐳
+    title: Docker containers
+    details: Multi-arch Docker scratch images for production deployments.
+    link: /docker
+    color: "amber"
+  - icon:
+      src: /images/ts.svg
+      alt: TypeScript
+    title: TypeScript client
+    details: Async TypeScript client for modern Node.js apps.
+    link: /clients/typescript
     color: "amber"
   - icon: 🐍
     title: Python client
     details: Ergonomic client for data science, AI, and backend work.
     link: /clients/python
     color: "red"
-  - icon: 🐳
-    title: Docker containers
-    details: Multi-arch Docker scratch images for production deployments.
-    link: /docker
+  - icon: ☕
+    title: Java client
+    details: Strongly typed JVM client for mission-critical event streams.
+    link: /clients/java
+    color: "amber"
+  - icon: 🦀
+    title: Rust client
+    details: Synchronous and async SDK for high-performance Rust apps.
+    link: /clients/rust
     color: "amber"
 ---
 

@@ -2,43 +2,60 @@
 head:
   - - meta
     - name: description
-      content: How to install the UmaDB CLI
+      content: How to install the UmaDB server, CLI, and client packages
   - - meta
     - name: keywords
-      content: download, downloads, install, UmaDB, linux, macOS, Cargo 
+      content: download, downloads, install, UmaDB, linux, macOS, Cargo, npm, TypeScript, Python, Docker
 ---
 # Install Guide
 
-## Installing UmaDB
+Install and run UmaDB depending on your stack and how you plan to run the server.
 
-Pre-built `umadb` binaries are available to [download](https://github.com/umadb-io/umadb/releases) for Linux and macOS.
+The [Command Line Interface](./cli) guide explains configuration options and TLS setup.
 
-The [Python client package](./clients/python) also installs the pre-built server binary `umadb`.
+## Docker
 
-Alternatively, you can run a [Docker](./docker) container, or install using [Cargo](https://crates.io/crates/umadb).
+Multi-platform [Docker images](./docker) are available from Docker Hub and GitHub.
 
-For details on using UmaDB, see the [Command Line Interface](./cli) guide.
+```bash
+docker run --publish 50051:50051 umadb/umadb:latest
+```
 
-## Download Binaries
+## Node.js / TypeScript
 
-Pre-built UmaDB binaries are available for:
+The [TypeScript client](./clients/typescript) package bundles the `umadb` server CLI.
+
+```bash
+npx umadb
+```
+
+## Python Package
+
+The [Python client](./clients/python) package bundles the `umadb` server CLI.
+
+```bash
+uvx umadb
+```
+
+## Pre-built Binaries
+
+Pre-built `umadb` binaries are available on [GitHub Releases](https://github.com/umadb-io/umadb/releases) for:
 
 * x86_64 (AMD64)
-  * Linux (glibc)
-  * Linux (musl, static build)
-  * macOS
+    * Linux (glibc)
+    * Linux (musl, static build)
+    * macOS
+    * Windows
 * aarch64 (ARM64)
-  * Linux (glibc)
-  * Linux (musl, static build)
-  * macOS
-  
-The downloads are available on [GitHub Releases](https://github.com/umadb-io/umadb/releases).
+    * Linux (glibc)
+    * Linux (musl, static build)
+    * macOS
 
 ## Build with Cargo
 
-You can install UmaDB directly from [source](https://crates.io/crates/umadb) using Cargo:
+Compile and install `umadb` directly from source via [Crates.io](https://crates.io/crates/umadb).
 
-```
+```bash
 cargo install umadb
 ```
 

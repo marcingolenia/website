@@ -10,7 +10,7 @@ head:
 
 # Using the CLI
 
-## Command Line Interface
+## Options
 
 After [installing](./install) the `umadb` binary, you can run it from the command line.
 

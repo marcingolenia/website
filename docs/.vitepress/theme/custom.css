@@ -150,3 +150,18 @@ html.dark {
 /*pre, code {*/
 /*    color: var(--vp-code-color);*/
 /*}*/
+
+.VPFeature .VPImage {
+    width: 48px;
+    height: 48px;
+    padding: 8px;
+    border-radius: 6px;
+    border: 1px solid #888;
+    background-color: #fff;
+    object-fit: contain;
+}
+
+html.dark .VPFeature .VPImage {
+    background-color: #000;
+    border-color: #888;
+}
