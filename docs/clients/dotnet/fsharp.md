@@ -34,7 +34,7 @@ The client is split into these modules under `UmaDb.Client`:
 |-------------------|----------------------------------------------------------------------------------------------------------------------------------------------------|
 | **ClientBuilder** | Building a connection (host, port, TLS, API key) and creating a `UmaClient`.                                                                       |
 | **Operations**    | Reading, appending, and subscribing: `readList`, `readWithOptions`, `append`, `subscribe`, `subscribeWithCallback`, etc.                            |
-| **Query**         | Defining queries and read options: `QueryItem`, `Query`, `QueryOptions` and the `QueryOptions` pipeline (`fromPosition`, `limit`, `batchSize`, …).  |
+| **Query**         | Defining queries and read options: `QueryItem`, `Query`, `QueryOptions` and the `QueryOptions` pipeline (`after`, `limit`, `batchSize`, …).         |
 | **Event**         | Working with event shapes: `UmaEvent`, `SequencedUmaEvent`, `UmaTrackingInfo`.                                                                     |
 | **Errors**        | Handling failures: `UmaDbException` and derived types, `IntegrityError`.                                                                           |
 
@@ -190,7 +190,7 @@ task {
 }
 ```
 
-To resume from a position or tune the batch size, pipe `QueryOptions.fromPosition` / `QueryOptions.batchSize` into the options passed to `subscribe`. For plain reads with position/limit/backwards, use `readWithOptions`.
+To resume from a position or tune the batch size, pipe `QueryOptions.after` / `QueryOptions.batchSize` into the options passed to `subscribe`. For plain reads with position/limit/backwards, use `readWithOptions`.
 
 ### 4. Upstream tracking (exactly-once)
 
@@ -295,12 +295,13 @@ let! posResult2 = append client ct op
 | `readWithOptions client ct query options` | `TaskSeq<SequencedUmaEvent>`. Stream with full read options (position, limit, batch size, backwards). |
 | `readHead client ct` | `Task<int64 option>`. Last position in the log, or `None` if empty. |
 | `readTrackingInfo client ct source` | `Task<int64 option>`. Last tracked position for the upstream source. |
+| `readServerInfo client ct` | `Task<UmaServerInfo>`. `Version` and `ProtocolVersion` of the server. Requires UmaDB 0.8.1+. |
 | `appendOperation (events: UmaEvent list)` | Starts an append operation (no condition). Pipe to `failIfMatch` / `withAfter` / `track` then `append`. |
 | `failIfMatch query op` | Adds append condition: fail if any event matches the query. Use with `withAfter`. |
 | `withAfter (position: int64 option) op` | Sets `after` for the condition. Usually head from read; `None` omits (no events ignored). |
 | `track source position op` | Adds upstream tracking; position stored atomically. Positions must increase per source. |
 | `append client ct op` | Appends atomically. Returns `Task<Result<int64, IntegrityError>>` — `Ok position` or `Error (ErrorMessage _)` when condition fails or tracking not increasing. |
-| `subscribe client ct query options` | `TaskSeq<SequencedUmaEvent>`. Subscription stream (dedicated Subscribe RPC); stays open for new events. Options honour `FromPosition` and `BatchSize`. |
+| `subscribe client ct query options` | `TaskSeq<SequencedUmaEvent>`. Subscription stream (dedicated Subscribe RPC); stays open for new events. Options honour `After` and `BatchSize`. |
 | `subscribeWithCallback client ct query onEvent` | Subscription; invokes async `onEvent(evt, ct)` for each event (sequential). Returns `IDisposable` — use `use _ = ...` to stop; disposing cancels the subscription and stops delivery. Handle exceptions in `onEvent`. |
 
 ### Event (UmaDb.Client.Event)
@@ -312,7 +313,7 @@ let! posResult2 = append client ct op
 ### Query (UmaDb.Client.Query)
 
 - **Query** — `QueryItem list`. Empty list = match all. Each item: `{ Types: string list; Tags: string list }` (types OR'd, tags AND'd per item; items OR'd).
-- **QueryOptions** — `FromPosition`, `Limit`, `BatchSize`, `Backwards`. Build with `QueryOptions.defaults` and pipe `QueryOptions.fromPosition`, `QueryOptions.limit`, `QueryOptions.batchSize`, `QueryOptions.backwards` as needed.
+- **QueryOptions** — `After`, `Limit`, `BatchSize`, `Backwards`. Build with `QueryOptions.defaults` and pipe `QueryOptions.after`, `QueryOptions.limit`, `QueryOptions.batchSize`, `QueryOptions.backwards` as needed. `After` is exclusive: pass the last position you have seen, or leave it unset to read everything. With `Backwards`, it returns events before that position. Requires UmaDB 0.8.1+.
 
 ### Operations (UmaDb.Client.Operations) — types
 
